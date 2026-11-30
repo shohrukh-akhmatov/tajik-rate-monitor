@@ -10,14 +10,14 @@
 |---|---|
 | Type | Service (batch data collection + static JSON/dashboard on GitHub Pages) |
 | Stack | Python 3.12, Playwright 1.55.0 (Chromium), requests 2.32.5, vanilla JS dashboard, Supabase REST + PL/pgSQL RPC, GitHub Actions |
-| Min platform | Python 3.12 (CI pin, `.github/workflows/update-rates.yml:43`); CI runs `ubuntu-latest`; local dev also works on Windows |
+| Min platform | Python 3.12 (CI pin, `.github/workflows/update-rates.yml:43`); both CI jobs run on `ubuntu-24.04` (`.github/workflows/update-rates.yml:35`, `:121`); local dev also works on Windows |
 | Package / bundle id | n/a (not a distributable app). Supabase project ref `iufslbdtryxspuwsfbqn` (`.env.example:2`) |
 | Build system | none — `pip` + `requirements.txt`; CI is a single workflow file |
 | Entry point | `monitor.py:419` (`main`), then the script chain in `update-rates.yml:57-89` |
 | Tests | `tests/` — `unittest` cases run under pytest, network stubbed by `tests/stub_deps.py:18` |
-| CI | `.github/workflows/update-rates.yml` — jobs `collect` (line 34) and `deploy` (line 117); trigger is **`workflow_dispatch` only** |
+| CI | `.github/workflows/update-rates.yml` — jobs `collect` (line 34) and `deploy` (line 117), both on `ubuntu-24.04`; trigger is **`workflow_dispatch` only** |
 | Docs here | `README.md`, `docs/rate_sync_optimization.md`, `supabase_schema.sql` (schema + publish RPC), this file |
-| Size | 39 tracked files (+1 untracked), ~2.4k Python LOC in pipeline scripts, ~0.5k in `tests/`, 138 commits, last commit `2026-10-04` |
+| Size | 40 tracked files (+1 untracked), ~2.4k Python LOC in pipeline scripts, ~0.5k in `tests/`, 142 commits, last code commit `2026-11-24` (`7c94ec0`) |
 
 ## 1. What it does
 
@@ -144,7 +144,7 @@ No `pyproject.toml`, `setup.py`, `setup.cfg`, lockfile or linter config exists i
 
 | Name | Version / plan | Purpose | Notes |
 |---|---|---|---|
-| GitHub Actions | `actions/checkout@v6`, `setup-python@v6`, `cache/restore@v5`, `cache/save@v5`, `upload-artifact@v5`, `upload-pages-artifact@v5`, `configure-pages@v6`, `deploy-pages@v5` | CI + Pages deploy | pinned by tag, `update-rates.yml:39-127`; `deploy-pages` was reverted to v5 because v6 does not exist (commit `bca6449`) |
+| GitHub Actions | `actions/checkout@v6`, `setup-python@v6`, `cache/restore@v5`, `cache/save@v5`, `upload-artifact@v5`, `upload-pages-artifact@v5`, `configure-pages@v6`, `deploy-pages@v5` | CI + Pages deploy | pinned by tag, `update-rates.yml:39-128`; both jobs pinned to `ubuntu-24.04` (`:35`, `:121`) because Playwright's `--with-deps` install failed on the floating image (commit `af29ad6`); `deploy-pages` was reverted to v5 because v6 does not exist (commit `bca6449`) |
 | Python in CI | 3.12 | runtime | `update-rates.yml:43` |
 | Supabase | project `iufslbdtryxspuwsfbqn` | production tables for the apps | service-role key used only in Actions, never in the frontend (`README.md:61`) |
 | Telegram Bot API | bot token + chat id | alerting | optional; scripts print a skip message when unset |
@@ -194,7 +194,7 @@ python -m playwright install chromium
 Copy-Item .env.example .env   # then fill in real values
 ```
 
-**Environment variables** (`.env` is loaded by `sync_supabase.py:12`; CI passes them as repo secrets in `update-rates.yml:54-61`)
+**Environment variables** (`.env` is loaded by `sync_supabase.py:12`; CI passes them as repo secrets in `update-rates.yml:79-87`, plus `TELEGRAM_TEST` at `:99`)
 
 | Variable | Needed by | Meaning |
 |---|---|---|
@@ -232,7 +232,7 @@ python -m pytest tests -q
 
 **Lint.** No formatter or linter is configured; nothing enforces style.
 
-**Release / deploy.** Push to `main` has no effect until the workflow is dispatched (Actions → "Update Tajik bank rates" → Run workflow, inputs `scan_mode`: `rub`|`daily`, optional `telegram_test`). The `collect` job re-runs everything, uploads the `collector-output` artifact (7 days) and the `site/` Pages artifact; the `deploy` job publishes Pages. Branch convention: `main` only, no tags, no versioning; deploy/rollback is "re-run or revert the commit".
+**Release / deploy.** Push to `main` has no effect until the workflow is dispatched (Actions → "Update Tajik bank rates" → Run workflow, inputs `scan_mode`: `rub`|`daily`, optional `telegram_test`). The `collect` job re-runs everything, uploads the `collector-output` artifact (**1 day** retention, `update-rates.yml:112`) and the `site/` Pages artifact; the `deploy` job publishes Pages. Branch convention: `main` only, no tags, no versioning; deploy/rollback is "re-run or revert the commit".
 
 ## 7. Feature map — "where do I find X?"
 
@@ -260,7 +260,7 @@ python -m pytest tests -q
 | Alif fallback collectors (two implementations) | `reference_rates.py:315`, `alif_fallback.py:14` | second one overwrites `reference_rates.alif_api` on every scan |
 | RUB-only scan path | `rub_reference.py:34` | reuses the previous NBT snapshot, fills only missing/stale transfer rates |
 | Base-rate policy (own vs Alif vs last valid) | `calculate_rates.py:51` (`choose_base`) | `is_valid_direct_transfer` at `:32` rejects fallback banks, stale rows, buy ≥ sell |
-| Coefficients per service/bank | `config/rate_rules.json:11-38` | T-Bank ~0.987-0.993, Sberbank flat 0.985; applied at `calculate_rates.py:129` |
+| Coefficients per service/bank | `config/rate_rules.json:11-38` | T-Bank 0.987071-1.0 (`ibt` 1.0, `alif` 0.989748, `oriyon`/`activbank` 0.993049), Sberbank flat 0.985; applied at `calculate_rates.py:129` |
 | Anomaly detection | `calculate_rates.py:110`, `:116-127`, `:138` | `MISSING_BASE`, `BASE_JUMP` (auto-falls back to Alif), `NBT_OUTLIER` |
 | Anomaly thresholds | `config/rate_rules.json:40-51` | 5 % RUB base jump, NBT bounds for RUB/USD/EUR |
 | Telegram anomaly warning | `telegram_warning.py:27` | reads `site/anomalies.json`; says "staged only, do not publish" |
@@ -313,6 +313,7 @@ No `TODO`/`FIXME` comments exist anywhere in the Python sources (grep returns no
 - **Duplicated fallback state:** both `rub_reference.py` and `calculate_rates.py` invent `stale`/`fallback_source` flags, and `telegram_notify.py` re-derives "switched to fallback" from those flags (`:213`).
 - **No tests in CI** and no lint step; `tests/` carries a hard-coded lookup for a non-existent `fixed/` directory (`tests/test_calculate_rates.py:7`).
 - **Untracked `test_supabase_key.py`** (40 lines) is a manual probe with a placeholder key and the live project URL (`:6-7`, endpoint `transfer_services`, `:24`). It is not in `.gitignore` and should be deleted or ignored.
+- **CI is fragile around Playwright installs.** Both jobs are pinned to `ubuntu-24.04` (`update-rates.yml:35`, `:121`) because `python -m playwright install --with-deps chromium` failed on the floating runner image (commit `af29ad6`), and `collector-output` retention was cut to 1 day (`:112`, commit `7c94ec0`) — download that artifact the same day. Neither change affects the published data.
 - **`README.md` fallback description is narrower than the code:** it says Alif is the fallback "only for IBT, Spitamen and Vasl" (`README.md:15`), but `fallback_for` also contains `alif` and `humo` (`config/rate_rules.json:5`) and the code falls back for *all* banks when a direct quote is invalid.
 - **Committed snapshot has both `generic` and `transfer` for `alif`** (`site/results.json`), a leftover from before `postprocess.py` started overriding it; a fresh run normalizes Amonat/Alif via `apply_special_rates` (`postprocess.py:386`).
 
